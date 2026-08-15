@@ -14,6 +14,7 @@
 //	safe := NewSyncSkipList(0, 0)
 //	safe.Put([]byte("a"), []byte("1"))
 //	v, _ = safe.Get([]byte("a"))
+//	for k, v := range safe.All() { _ = k; _ = v }
 package skiplist
 
 import (

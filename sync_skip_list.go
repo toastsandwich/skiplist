@@ -3,13 +3,11 @@
 // Same operations as SkipList, safe to call from many goroutines.
 // Put takes ownership of the key and value slices — do not use them
 // after Put returns.
-//
-// There is no All() or ForEach() yet; use Get in a loop or add your
-// own iteration under RLock if you need a full scan.
 package skiplist
 
 import (
 	"bytes"
+	"iter"
 	"math/bits"
 	"math/rand"
 	"sync"
@@ -218,6 +216,22 @@ func (s *SyncSkipList) Reset() {
 
 	s.level = -1
 	s.len.Store(0)
+}
+
+// All iterates key/value pairs in sorted order.
+// Holds RLock for the whole scan, so writers block until the range ends.
+// Do not call Put, Pop, Get, or Reset from the loop body — they deadlock
+// on the same mutex. Copy k and v if you keep them after the iteration.
+func (s *SyncSkipList) All() iter.Seq2[[]byte, []byte] {
+	return func(yield func([]byte, []byte) bool) {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		for i := s.Header.nexts[0]; i != s.nilElement; i = i.nexts[0] {
+			if !yield(i.Key, i.Value) {
+				return
+			}
+		}
+	}
 }
 
 // Len returns the number of entries.

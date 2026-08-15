@@ -80,6 +80,13 @@ if err := s.Put([]byte("user:1"), []byte("Alice")); err != nil {
 
 val, err := s.Get([]byte("user:1"))
 
+for k, v := range s.All() {
+    // sorted order; holds a read lock for the whole scan
+    // do not call Put, Pop, or Get from this loop
+    _ = k
+    _ = v
+}
+
 if err := s.Pop([]byte("user:1")); err != nil {
     // handle error
 }
@@ -94,10 +101,11 @@ n := s.Len() // int64
 | `Put(key, val)` | `error` | Insert or update; takes slice ownership |
 | `Get(key)` | `([]byte, error)` | Safe concurrent reads; zero allocs on hit |
 | `Pop(key)` | `error` | Remove by key |
+| `All()` | `iter.Seq2[[]byte, []byte]` | Sorted iteration; holds `RLock` for the scan |
 | `Len()` | `int64` | Current entry count |
 | `Cap()` | `int64` | Max entries allowed |
 
-No `All()` or `ForEach()` on `SyncSkipList` yet.
+Do not call `Put`, `Pop`, `Get`, or `Reset` from inside `All()`. Those methods take the same mutex and will deadlock. Copy `k` and `v` if you keep them after the loop.
 
 ## How Skip Lists Work
 
