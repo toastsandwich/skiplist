@@ -161,7 +161,7 @@ Same machine, `benchtime=1s`, `count=5`. v0.3.0 stored towers as `[]*Element`. T
 
 #### SkipList
 
-| Op        | v0.3.0 ns/op | v0.0.4 ns/op | time   | v0.3.0 B/op | v0.0.4 B/op | v0.3.0 allocs | v0.0.4 allocs |
+| Op        | v0.3.0 ns/op | v0.4.0 ns/op | time   | v0.3.0 B/op | v0.4.0 B/op | v0.3.0 allocs | v0.4.0 allocs |
 |-----------|--------------|--------------|--------|-------------|-------------|---------------|---------------|
 | Put       | 403          | 501          | +24%   | 136         | 208         | 3             | 2             |
 | Get       | 260          | 250          | −3.9%  | 0           | 0           | 0             | 0             |
@@ -170,7 +170,7 @@ Same machine, `benchtime=1s`, `count=5`. v0.3.0 stored towers as `[]*Element`. T
 
 #### SyncSkipList
 
-| Op        | v0.3.0 ns/op | v0.0.4 ns/op | time   | v0.3.0 B/op | v0.0.4 B/op | v0.3.0 allocs | v0.0.4 allocs |
+| Op        | v0.3.0 ns/op | v0.4.0 ns/op | time   | v0.3.0 B/op | v0.4.0 B/op | v0.3.0 allocs | v0.4.0 allocs |
 |-----------|--------------|--------------|--------|-------------|-------------|---------------|---------------|
 | Put       | 351          | 338          | −3.5%  | 112         | 184         | 2             | 1             |
 | Get       | 267          | 261          | −2.0%  | 0           | 0           | 0             | 0             |
