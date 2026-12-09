@@ -211,7 +211,7 @@ func TestSyncSkipList_CorrectnessLarge(t *testing.T) {
 
 	i := 0
 	var prev []byte
-	for k, v := range s.All() {
+	s.ForEach(func(k, v []byte) bool {
 		if prev != nil && bytes.Compare(prev, k) >= 0 {
 			t.Fatalf("not sorted at index %d: %q >= %q", i, prev, k)
 		}
@@ -220,9 +220,10 @@ func TestSyncSkipList_CorrectnessLarge(t *testing.T) {
 		}
 		prev = append([]byte(nil), k...)
 		i++
-	}
+		return true
+	})
 	if i != N {
-		t.Fatalf("expected %d elements in All(), got %d", N, i)
+		t.Fatalf("expected %d elements in ForEach, got %d", N, i)
 	}
 }
 
@@ -453,9 +454,10 @@ func BenchmarkSyncSkipList_Iteration(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		count := 0
-		for range s.All() {
+		s.ForEach(func(_, _ []byte) bool {
 			count++
-		}
+			return true
+		})
 		_ = count
 	}
 }
@@ -578,13 +580,14 @@ func TestSyncSkipList_Reset(t *testing.T) {
 	})
 }
 
-func TestSyncSkipList_All(t *testing.T) {
+func TestSyncSkipList_ForEach(t *testing.T) {
 	t.Run("Empty", func(t *testing.T) {
 		s := NewSyncSkipList(16, 0.5)
 		count := 0
-		for range s.All() {
+		s.ForEach(func(_, _ []byte) bool {
 			count++
-		}
+			return true
+		})
 		if count != 0 {
 			t.Errorf("expected 0 on empty, got %d", count)
 		}
@@ -600,10 +603,11 @@ func TestSyncSkipList_All(t *testing.T) {
 
 		var gotKeys [][]byte
 		var gotVals [][]byte
-		for k, v := range s.All() {
+		s.ForEach(func(k, v []byte) bool {
 			gotKeys = append(gotKeys, append([]byte{}, k...))
 			gotVals = append(gotVals, append([]byte{}, v...))
-		}
+			return true
+		})
 
 		wantKeys := [][]byte{[]byte("a"), []byte("b"), []byte("c"), []byte("d")}
 		if len(gotKeys) != len(wantKeys) {
@@ -633,15 +637,16 @@ func TestSyncSkipList_All(t *testing.T) {
 		}
 		count := 0
 		var prev []byte
-		for k := range s.All() {
+		s.ForEach(func(k, _ []byte) bool {
 			if prev != nil && bytes.Compare(prev, k) >= 0 {
 				t.Fatalf("not sorted: %q >= %q", prev, k)
 			}
 			prev = append(prev[:0], k...)
 			count++
-		}
+			return true
+		})
 		if int64(count) != s.Len() {
-			t.Errorf("All() count = %d, Len() = %d", count, s.Len())
+			t.Errorf("ForEach count = %d, Len() = %d", count, s.Len())
 		}
 	})
 
@@ -653,12 +658,10 @@ func TestSyncSkipList_All(t *testing.T) {
 			}
 		}
 		count := 0
-		for range s.All() {
+		s.ForEach(func(_, _ []byte) bool {
 			count++
-			if count == 2 {
-				break
-			}
-		}
+			return count < 2
+		})
 		if count != 2 {
 			t.Errorf("early stop count = %d, want 2", count)
 		}
@@ -668,7 +671,7 @@ func TestSyncSkipList_All(t *testing.T) {
 	})
 }
 
-func TestSyncSkipList_AllConcurrent(t *testing.T) {
+func TestSyncSkipList_ForEachConcurrent(t *testing.T) {
 	const (
 		writers = 8
 		readers = 8
@@ -702,16 +705,17 @@ func TestSyncSkipList_AllConcurrent(t *testing.T) {
 			for range ops {
 				var prev []byte
 				n := 0
-				for k := range s.All() {
+				s.ForEach(func(k, _ []byte) bool {
 					if prev != nil && bytes.Compare(prev, k) >= 0 {
-						t.Errorf("not sorted during concurrent All: %q >= %q", prev, k)
-						return
+						t.Errorf("not sorted during concurrent ForEach: %q >= %q", prev, k)
+						return false
 					}
 					prev = append(prev[:0], k...)
 					n++
-				}
+					return true
+				})
 				if n == 0 {
-					t.Error("All() returned no entries while list was preloaded")
+					t.Error("ForEach returned no entries while list was preloaded")
 					return
 				}
 			}

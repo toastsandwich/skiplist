@@ -114,59 +114,12 @@ func TestPop(t *testing.T) {
 			}
 		}
 		count := 0
-		for range s.All() {
+		s.ForEach(func(_, _ []byte) bool {
 			count++
-		}
+			return true
+		})
 		if count != 0 {
 			t.Errorf("expected 0 elements, got %d", count)
-		}
-	})
-}
-
-func TestAll(t *testing.T) {
-	t.Run("Empty", func(t *testing.T) {
-		s := NewSkipList(16, 0.5)
-		count := 0
-		for range s.All() {
-			count++
-		}
-		if count != 0 {
-			t.Errorf("expected 0 on empty, got %d", count)
-		}
-	})
-
-	t.Run("IteratesInOrder", func(t *testing.T) {
-		s := NewSkipList(16, 0.5)
-
-		// insert out of order
-		if err := s.Put([]byte("c"), []byte("3")); err != nil {
-			t.Fatalf("Put: %v", err)
-		}
-		if err := s.Put([]byte("a"), []byte("1")); err != nil {
-			t.Fatalf("Put: %v", err)
-		}
-		if err := s.Put([]byte("b"), []byte("2")); err != nil {
-			t.Fatalf("Put: %v", err)
-		}
-		if err := s.Put([]byte("d"), []byte("4")); err != nil {
-			t.Fatalf("Put: %v", err)
-		}
-
-		var gotKeys [][]byte
-		var gotVals [][]byte
-		for k, v := range s.All() {
-			gotKeys = append(gotKeys, append([]byte{}, k...))
-			gotVals = append(gotVals, append([]byte{}, v...))
-		}
-
-		wantKeys := [][]byte{[]byte("a"), []byte("b"), []byte("c"), []byte("d")}
-		for i := range wantKeys {
-			if !bytes.Equal(gotKeys[i], wantKeys[i]) {
-				t.Errorf("key order wrong at %d: got %q want %q", i, gotKeys[i], wantKeys[i])
-			}
-		}
-		if !bytes.Equal(gotVals[1], []byte("2")) {
-			t.Error("value mismatch in iterator")
 		}
 	})
 }
@@ -226,7 +179,7 @@ func TestCorrectnessLarge(t *testing.T) {
 	// Verify sorted iteration and full count
 	i := 0
 	var prev []byte
-	for k, v := range s.All() {
+	s.ForEach(func(k, v []byte) bool {
 		if prev != nil && bytes.Compare(prev, k) >= 0 {
 			t.Fatalf("not sorted at index %d: %q >= %q", i, prev, k)
 		}
@@ -235,7 +188,8 @@ func TestCorrectnessLarge(t *testing.T) {
 		}
 		prev = append([]byte(nil), k...)
 		i++
-	}
+		return true
+	})
 	if i != N {
 		t.Fatalf("expected %d elements in iter, got %d", N, i)
 	}
@@ -286,9 +240,10 @@ func TestUpdateDoesNotAffectOrder(t *testing.T) {
 	s.Put([]byte("a"), []byte("1-updated"))
 
 	var keys []string
-	for k := range s.All() {
+	s.ForEach(func(k, _ []byte) bool {
 		keys = append(keys, string(k))
-	}
+		return true
+	})
 	if len(keys) != 3 || keys[0] != "a" || keys[1] != "b" || keys[2] != "c" {
 		t.Errorf("order broken after update: %v", keys)
 	}
@@ -422,11 +377,12 @@ func TestLen(t *testing.T) {
 			_ = s.Put(k, k)
 		}
 		count := 0
-		for range s.All() {
+		s.ForEach(func(_, _ []byte) bool {
 			count++
-		}
+			return true
+		})
 		if s.Len() != count {
-			t.Errorf("Len()=%d does not match All() count=%d", s.Len(), count)
+			t.Errorf("Len()=%d does not match ForEach count=%d", s.Len(), count)
 		}
 	})
 
@@ -461,11 +417,12 @@ func TestSkipList_Reset(t *testing.T) {
 			t.Errorf("level = %d after reset, want -1", s.level)
 		}
 		count := 0
-		for range s.All() {
+		s.ForEach(func(_, _ []byte) bool {
 			count++
-		}
+			return true
+		})
 		if count != 0 {
-			t.Errorf("All() yielded %d items, want 0", count)
+			t.Errorf("ForEach yielded %d items, want 0", count)
 		}
 	})
 
@@ -532,11 +489,12 @@ func TestSkipList_Reset(t *testing.T) {
 			t.Errorf("Len() = %d after large reset, want 0", s.Len())
 		}
 		count := 0
-		for range s.All() {
+		s.ForEach(func(_, _ []byte) bool {
 			count++
-		}
+			return true
+		})
 		if count != 0 {
-			t.Errorf("All() yielded %d items after large reset, want 0", count)
+			t.Errorf("ForEach yielded %d items after large reset, want 0", count)
 		}
 	})
 }
@@ -667,9 +625,10 @@ func BenchmarkSkipList_Iteration(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		count := 0
-		for range s.All() {
+		s.ForEach(func(_, _ []byte) bool {
 			count++
-		}
+			return true
+		})
 		_ = count
 	}
 }
@@ -705,16 +664,18 @@ func Example() {
 	}
 
 	fmt.Println("All entries:")
-	for k, v := range s.All() {
+	s.ForEach(func(k, v []byte) bool {
 		fmt.Printf("  %s: %s\n", k, v)
-	}
+		return true
+	})
 
 	s.Pop([]byte("dog"))
 	fmt.Println("After pop dog, len via iteration:")
 	count := 0
-	for range s.All() {
+	s.ForEach(func(_, _ []byte) bool {
 		count++
-	}
+		return true
+	})
 	fmt.Println("count:", count)
 
 	// Output:

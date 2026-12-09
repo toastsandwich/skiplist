@@ -26,10 +26,6 @@ if err == skiplist.ErrKeyNotFound {
     // missing key
 }
 
-for k, v := range s.All() {
-    // sorted order
-}
-
 s.ForEach(func(k, v []byte) bool {
     return true // return false to stop early
 })
@@ -59,7 +55,6 @@ s.MaxLen = 1000
 | `Put(key, val)` | `error` | Insert or update |
 | `Get(key)` | `([]byte, error)` | Zero allocs on hit |
 | `Pop(key)` | `error` | Remove by key |
-| `All()` | `iter.Seq2[[]byte, []byte]` | Sorted iteration via `range` |
 | `ForEach(fn)` | — | Callback iteration; return `false` to stop |
 | `Len()` | `int` | Current entry count |
 
@@ -80,12 +75,12 @@ if err := s.Put([]byte("user:1"), []byte("Alice")); err != nil {
 
 val, err := s.Get([]byte("user:1"))
 
-for k, v := range s.All() {
+s.ForEach(func(k, v []byte) bool {
     // sorted order; holds a read lock for the whole scan
-    // do not call Put, Pop, or Get from this loop
     _ = k
     _ = v
-}
+    return true
+})
 
 if err := s.Pop([]byte("user:1")); err != nil {
     // handle error
@@ -101,11 +96,11 @@ n := s.Len() // int64
 | `Put(key, val)` | `error` | Insert or update; takes slice ownership |
 | `Get(key)` | `([]byte, error)` | Safe concurrent reads; zero allocs on hit |
 | `Pop(key)` | `error` | Remove by key |
-| `All()` | `iter.Seq2[[]byte, []byte]` | Sorted iteration; holds `RLock` for the scan |
+| `ForEach(fn)` | — | Callback iteration; holds `RLock`; return `false` to stop |
 | `Len()` | `int64` | Current entry count |
 | `Cap()` | `int64` | Max entries allowed |
 
-Do not call `Put`, `Pop`, `Get`, or `Reset` from inside `All()`. Those methods take the same mutex and will deadlock. Copy `k` and `v` if you keep them after the loop.
+Do not call `Put`, `Pop`, `Get`, or `Reset` from inside `ForEach`. Those methods take the same mutex and will deadlock. Copy `k` and `v` if you keep them after the callback.
 
 ## How Skip Lists Work
 
@@ -159,7 +154,7 @@ Notes for both:
 
 - `Get`, `Pop`, and `PutGetMix` run against a preloaded list of 1M elements.
 - `Pop` benchmark does pop + re-insert to keep size stable.
-- `Iteration` walks 500k entries via `All()`.
+- `Iteration` walks 500k entries via `ForEach`.
 
 `Get` has zero allocations on hits for both types.
 
@@ -205,4 +200,4 @@ SyncSkipList vs Rust SkipMap + RwLock on the same parallel ops.
 
 ## License
 
-MIT
+[MIT](LICENSE)

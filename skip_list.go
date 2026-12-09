@@ -9,18 +9,17 @@
 //	s.Put([]byte("a"), []byte("1"))
 //	v, _ := s.Get([]byte("a"))
 //	s.Pop([]byte("a"))
-//	for k, v := range s.All() { _ = k; _ = v }
+//	s.ForEach(func(k, v []byte) bool { _ = k; _ = v; return true })
 //
 //	safe := NewSyncSkipList(0, 0)
 //	safe.Put([]byte("a"), []byte("1"))
 //	v, _ = safe.Get([]byte("a"))
-//	for k, v := range safe.All() { _ = k; _ = v }
+//	safe.ForEach(func(k, v []byte) bool { _ = k; _ = v; return true })
 package skiplist
 
 import (
 	"bytes"
 	"errors"
-	"iter"
 	"math"
 	"math/bits"
 	"math/rand/v2"
@@ -305,17 +304,6 @@ func (s *SkipList) Reset() {
 	}
 	s.level = -1
 	s.len = 0
-}
-
-// All iterates key/value pairs in sorted order. Don't modify the list while ranging.
-func (s *SkipList) All() iter.Seq2[[]byte, []byte] {
-	return func(yield func([]byte, []byte) bool) {
-		for i := &s.Header.nexts[0]; !i.isTail(); i = &i.nexts[0] {
-			if !yield(i.Key, i.Value) {
-				return
-			}
-		}
-	}
 }
 
 // ForEach walks all pairs in sorted order. Return false from do to stop early.

@@ -7,7 +7,6 @@ package skiplist
 
 import (
 	"bytes"
-	"iter"
 	"math/bits"
 	"math/rand"
 	"sync"
@@ -228,18 +227,15 @@ func (s *SyncSkipList) Reset() {
 	s.len.Store(0)
 }
 
-// All iterates key/value pairs in sorted order.
-// Holds RLock for the whole scan, so writers block until the range ends.
-// Do not call Put, Pop, Get, or Reset from the loop body — they deadlock
-// on the same mutex. Copy k and v if you keep them after the iteration.
-func (s *SyncSkipList) All() iter.Seq2[[]byte, []byte] {
-	return func(yield func([]byte, []byte) bool) {
-		s.mu.RLock()
-		defer s.mu.RUnlock()
-		for i := &s.Header.nexts[0]; !i.isTail(); i = &i.nexts[0] {
-			if !yield(i.Key, i.Value) {
-				return
-			}
+// ForEach walks all pairs in sorted order. Return false from do to stop early.
+// Holds RLock for the whole scan, so writers block until it returns.
+// Do not call Put, Pop, Get, or Reset from do — they deadlock on the same mutex.
+func (s *SyncSkipList) ForEach(do func(key, value []byte) bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := &s.Header.nexts[0]; !i.isTail(); i = &i.nexts[0] {
+		if !do(i.Key, i.Value) {
+			return
 		}
 	}
 }
