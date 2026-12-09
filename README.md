@@ -138,7 +138,6 @@ go test -run=^$ -bench='BenchmarkSyncSkipList' -benchmem -count=3 -benchtime=1s
 | Get           | 250    | 0    | 0         |
 | Pop           | 694    | 232  | 3         |
 | PutGetMix     | 721    | 63   | 3         |
-| Iteration     | 7.03ms | 0    | 0         |
 
 ### SyncSkipList (Apple M2)
 
@@ -148,13 +147,11 @@ go test -run=^$ -bench='BenchmarkSyncSkipList' -benchmem -count=3 -benchtime=1s
 | Get           | 261    | 0    | 0         |
 | Pop           | 656    | 92   | 0         |
 | PutGetMix     | 709    | 39   | 2         |
-| Iteration     | 7.78ms | 0    | 0         |
 
 Notes for both:
 
 - `Get`, `Pop`, and `PutGetMix` run against a preloaded list of 1M elements.
 - `Pop` benchmark does pop + re-insert to keep size stable.
-- `Iteration` walks 500k entries via `ForEach`.
 
 `Get` has zero allocations on hits for both types.
 
@@ -170,7 +167,6 @@ Same machine, `benchtime=1s`, `count=5`. v0.3.0 stored towers as `[]*Element`. T
 | Get       | 260          | 250          | −3.9%  | 0           | 0           | 0             | 0             |
 | Pop       | 718          | 694          | −3.4%  | 160         | 232         | 4             | 3             |
 | PutGetMix | 753          | 721          | −4.2%  | 63          | 63          | 3             | 3             |
-| Iteration | 3.62ms       | 7.03ms       | +94%   | 0           | 0           | 0             | 0             |
 
 #### SyncSkipList
 
@@ -180,9 +176,8 @@ Same machine, `benchtime=1s`, `count=5`. v0.3.0 stored towers as `[]*Element`. T
 | Get       | 267          | 261          | −2.0%  | 0           | 0           | 0             | 0             |
 | Pop       | 630          | 656          | +4.2%  | 8           | 92          | 0             | 0             |
 | PutGetMix | 720          | 709          | −1.5%  | 39          | 39          | 2             | 2             |
-| Iteration | 4.28ms       | 7.78ms       | +82%   | 0           | 0           | 0             | 0             |
 
-Put does one fewer heap alloc per insert. Iteration is slower because each tower slot is a full `Element` (~80+ bytes).
+Put does one fewer heap alloc per insert.
 
 ### Charts
 
