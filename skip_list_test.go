@@ -597,7 +597,7 @@ func insertAtLevel(s *SkipList, key, val []byte, lvl int) {
 	e := s.NewElement(key, val, lvl)
 	for i := 0; i <= lvl; i++ {
 		e.nexts[i] = update[i].nexts[i]
-		update[i].nexts[i] = e
+		update[i].nexts[i] = *e
 	}
 	if lvl > s.level {
 		s.level = lvl

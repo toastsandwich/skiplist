@@ -32,8 +32,7 @@ type SyncSkipList struct {
 	// level is the highest non-empty tower (-1 when empty).
 	level int
 
-	nilElement *Element
-	len        atomic.Int64
+	len atomic.Int64
 
 	rmu sync.Mutex
 	r   *rand.Rand
@@ -56,10 +55,9 @@ func NewSyncSkipList(maxlevel int, p float64) *SyncSkipList {
 	maxLen := MaxEntries(maxlevel, p)
 
 	return &SyncSkipList{
-		mu:         sync.RWMutex{},
-		Header:     makeHeaderElement(maxlevel),
-		nilElement: nilElement,
-		MaxLevel:   maxlevel,
+		mu:       sync.RWMutex{},
+		Header:   makeHeaderElement(maxlevel),
+		MaxLevel: maxlevel,
 		MaxLen:     maxLen,
 		level:      -1,
 		P:          p,
@@ -86,8 +84,8 @@ func (s *SyncSkipList) topLevel(hint int) int {
 func (s *SyncSkipList) fillUpdate(update *updateList, key []byte, top int) {
 	x := s.Header
 	for i := top; i >= 0; i-- {
-		for x.nexts[i] != s.nilElement && bytes.Compare(x.nexts[i].Key, key) < 0 {
-			x = x.nexts[i]
+		for !x.nexts[i].isTail() && bytes.Compare(x.nexts[i].Key, key) < 0 {
+			x = &x.nexts[i]
 		}
 		update.s[i] = x
 	}
@@ -104,11 +102,11 @@ func (s *SyncSkipList) Get(key []byte) ([]byte, error) {
 	defer s.mu.RUnlock()
 	h := s.Header
 	for l := s.topLevel(0); l >= 0; l-- {
-		for bytes.Compare(h.nexts[l].Key, key) < 0 && h.nexts[l] != s.nilElement {
-			h = h.nexts[l]
+		for !h.nexts[l].isTail() && bytes.Compare(h.nexts[l].Key, key) < 0 {
+			h = &h.nexts[l]
 		}
 	}
-	h = h.nexts[0]
+	h = &h.nexts[0]
 	if bytes.Equal(h.Key, key) {
 		return h.Value, nil
 	}
@@ -132,7 +130,7 @@ func (s *SyncSkipList) Put(key, val []byte) error {
 	searchTop := s.topLevel(0)
 	s.fillUpdate(update, key, searchTop)
 
-	x := update.s[0].nexts[0]
+	x := &update.s[0].nexts[0]
 	if bytes.Equal(x.Key, key) {
 		x.Value = val
 		return nil
@@ -146,13 +144,17 @@ func (s *SyncSkipList) Put(key, val []byte) error {
 		s.fillUpdate(update, key, lvl)
 	}
 
-	x = s.elementPool.Get()
-	x.prepare(key, val, lvl)
+	n := s.elementPool.Get()
+	n.prepare(key, val, lvl)
 
 	for i := 0; i <= lvl; i++ {
-		x.nexts[i] = update.s[i].nexts[i]
-		update.s[i].nexts[i] = x
+		n.nexts[i] = update.s[i].nexts[i]
+		update.s[i].nexts[i] = *n
 	}
+	// The list holds copies of n; detach nexts so a later prepare cannot
+	// mutate the live tower, then return the shell to the pool.
+	n.nexts = nil
+	s.elementPool.Put(n.Reset())
 	if lvl > s.level {
 		s.level = lvl
 	}
@@ -174,26 +176,29 @@ func (s *SyncSkipList) Pop(key []byte) error {
 
 	s.fillUpdate(update, key, s.topLevel(0))
 
-	x := update.s[0].nexts[0]
-	if x == s.nilElement || !bytes.Equal(x.Key, key) {
+	x := &update.s[0].nexts[0]
+	if x.isTail() || !bytes.Equal(x.Key, key) {
 		return ErrKeyNotFound
 	}
 
-	removedLevel := x.Level
+	removed := *x
+	removedLevel := removed.Level
 
 	// Unlink the node from all the levels it participates in.
 	// A node with Level=l only has forward pointers (and is linked) at levels 0..l.
-	for i := 0; i <= x.Level && i < s.MaxLevel; i++ {
-		if update.s[i].nexts[i] == x {
-			update.s[i].nexts[i] = x.nexts[i]
+	for i := 0; i <= removed.Level && i < s.MaxLevel; i++ {
+		if bytes.Equal(update.s[i].nexts[i].Key, removed.Key) {
+			update.s[i].nexts[i] = removed.nexts[i]
 		}
 	}
 	if removedLevel == s.level {
-		for s.level >= 0 && s.Header.nexts[s.level] == s.nilElement {
+		for s.level >= 0 && s.Header.nexts[s.level].isTail() {
 			s.level--
 		}
 	}
-	s.elementPool.Put(x.Reset()) // send delete element to pool
+	n := s.elementPool.Get()
+	n.nexts = removed.nexts
+	s.elementPool.Put(n.Reset())
 
 	s.len.Add(-1)
 	return nil
@@ -204,14 +209,19 @@ func (s *SyncSkipList) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for e := s.Header.nexts[0]; e != s.nilElement; {
-		next := e.nexts[0]
-		s.elementPool.Put(e.Reset())
-		e = next
+	for {
+		e := s.Header.nexts[0]
+		if e.isTail() {
+			break
+		}
+		s.Header.nexts[0] = e.nexts[0]
+		n := s.elementPool.Get()
+		n.nexts = e.nexts
+		s.elementPool.Put(n.Reset())
 	}
 
 	for l := range s.MaxLevel {
-		s.Header.nexts[l] = s.nilElement
+		s.Header.nexts[l] = Element{}
 	}
 
 	s.level = -1
@@ -226,7 +236,7 @@ func (s *SyncSkipList) All() iter.Seq2[[]byte, []byte] {
 	return func(yield func([]byte, []byte) bool) {
 		s.mu.RLock()
 		defer s.mu.RUnlock()
-		for i := s.Header.nexts[0]; i != s.nilElement; i = i.nexts[0] {
+		for i := &s.Header.nexts[0]; !i.isTail(); i = &i.nexts[0] {
 			if !yield(i.Key, i.Value) {
 				return
 			}

@@ -75,9 +75,14 @@ type Element struct {
 	Key, Value []byte
 	Level      int
 
-	// Unexported forward pointers for each level.
-	nexts    []*Element
+	// Forward nodes at each level, stored by value so the node lives in
+	// a slice backing array instead of a separately heap-allocated *Element.
+	nexts    []Element
 	nextsLen int
+}
+
+func (e *Element) isTail() bool {
+	return e.Key == nil && len(e.nexts) == 0
 }
 
 func (e *Element) prepare(k, v []byte, lvl int) {
@@ -87,12 +92,10 @@ func (e *Element) prepare(k, v []byte, lvl int) {
 
 	need := lvl + 1
 	if need > cap(e.nexts) {
-		e.nexts = make([]*Element, need)
+		e.nexts = make([]Element, need)
 	} else {
 		e.nexts = e.nexts[:need]
-		for i := range need {
-			e.nexts[i] = nil
-		}
+		clear(e.nexts)
 	}
 }
 
@@ -105,21 +108,11 @@ func (e *Element) Reset() *Element {
 
 // make a header element for skiplist
 func makeHeaderElement(max int) *Element {
-	e := &Element{
-		nexts:    make([]*Element, max),
+	return &Element{
+		nexts:    make([]Element, max),
 		nextsLen: max,
 	}
-
-	// initially all headers should point to nil
-	for i := range e.nexts {
-		e.nexts[i] = nilElement
-	}
-	return e
 }
-
-// nilElement is the last element which will just reference
-// end of the skiplist, it does not have any next elements
-var nilElement = &Element{}
 
 // SetLevel sets the node height. Does not update links.
 func (e *Element) SetLevel(l int) {
@@ -132,7 +125,7 @@ func (s *SkipList) NewElement(key, val []byte, l int) *Element {
 		Key:   key,
 		Value: val,
 		Level: l,
-		nexts: make([]*Element, l+1),
+		nexts: make([]Element, l+1),
 	}
 }
 
@@ -149,8 +142,7 @@ type SkipList struct {
 	// level is the highest non-empty tower (-1 when empty).
 	level int
 
-	nilElement *Element
-	len        int
+	len int
 	// used to get update lists
 	pool sync.Pool
 }
@@ -164,12 +156,11 @@ func NewSkipList(maxlevel int, p float64) *SkipList {
 		p = 0.5
 	}
 	return &SkipList{
-		Header:     makeHeaderElement(maxlevel),
-		MaxLevel:   maxlevel,
-		MaxLen:     MaxEntries(maxlevel, p),
-		level:      -1,
-		nilElement: nilElement,
-		P:          p,
+		Header:   makeHeaderElement(maxlevel),
+		MaxLevel: maxlevel,
+		MaxLen:   MaxEntries(maxlevel, p),
+		level:    -1,
+		P:        p,
 		pool: sync.Pool{
 			New: func() any {
 				return make([]*Element, maxlevel)
@@ -193,8 +184,8 @@ func (s *SkipList) topLevel(hint int) int {
 func (s *SkipList) fillUpdate(update []*Element, key []byte, top int) {
 	x := s.Header
 	for i := top; i >= 0; i-- {
-		for bytes.Compare(x.nexts[i].Key, key) < 0 && x.nexts[i] != s.nilElement {
-			x = x.nexts[i]
+		for !x.nexts[i].isTail() && bytes.Compare(x.nexts[i].Key, key) < 0 {
+			x = &x.nexts[i]
 		}
 		update[i] = x
 	}
@@ -207,11 +198,11 @@ func (s *SkipList) Get(key []byte) ([]byte, error) {
 	}
 	h := s.Header
 	for l := s.topLevel(0); l >= 0; l-- {
-		for bytes.Compare(h.nexts[l].Key, key) < 0 && h.nexts[l] != s.nilElement {
-			h = h.nexts[l]
+		for !h.nexts[l].isTail() && bytes.Compare(h.nexts[l].Key, key) < 0 {
+			h = &h.nexts[l]
 		}
 	}
-	h = h.nexts[0]
+	h = &h.nexts[0]
 	if bytes.Equal(h.Key, key) {
 		return h.Value, nil
 	}
@@ -241,7 +232,7 @@ func (s *SkipList) Put(key, val []byte) error {
 	searchTop := s.topLevel(0)
 	s.fillUpdate(update, key, searchTop)
 
-	x := update[0].nexts[0]
+	x := &update[0].nexts[0]
 	if bytes.Equal(x.Key, key) {
 		x.Value = val
 		return nil
@@ -253,10 +244,15 @@ func (s *SkipList) Put(key, val []byte) error {
 	if lvl > searchTop {
 		s.fillUpdate(update, key, lvl)
 	}
-	x = s.NewElement(key, val, lvl)
+	n := Element{
+		Key:   key,
+		Value: val,
+		Level: lvl,
+		nexts: make([]Element, lvl+1),
+	}
 	for i := 0; i <= lvl; i++ {
-		x.nexts[i] = update[i].nexts[i]
-		update[i].nexts[i] = x
+		n.nexts[i] = update[i].nexts[i]
+		update[i].nexts[i] = n
 	}
 	if lvl > s.level {
 		s.level = lvl
@@ -275,23 +271,24 @@ func (s *SkipList) Pop(key []byte) error {
 
 	s.fillUpdate(update, key, s.topLevel(0))
 
-	x := update[0].nexts[0]
-	if x == s.nilElement || !bytes.Equal(x.Key, key) {
+	x := &update[0].nexts[0]
+	if x.isTail() || !bytes.Equal(x.Key, key) {
 		return ErrKeyNotFound
 	}
 
-	removedLevel := x.Level
+	removed := *x
+	removedLevel := removed.Level
 
 	// Unlink the node from all the levels it participates in.
 	// A node with Level=l only has forward pointers (and is linked) at levels 0..l.
-	for i := 0; i <= x.Level && i < s.MaxLevel; i++ {
-		if update[i].nexts[i] == x {
-			update[i].nexts[i] = x.nexts[i]
+	for i := 0; i <= removed.Level && i < s.MaxLevel; i++ {
+		if bytes.Equal(update[i].nexts[i].Key, removed.Key) {
+			update[i].nexts[i] = removed.nexts[i]
 		}
 	}
 
 	if removedLevel == s.level {
-		for s.level >= 0 && s.Header.nexts[s.level] == s.nilElement {
+		for s.level >= 0 && s.Header.nexts[s.level].isTail() {
 			s.level--
 		}
 	}
@@ -304,7 +301,7 @@ func (s *SkipList) Pop(key []byte) error {
 func (s *SkipList) Reset() {
 	h := s.Header
 	for l := s.topLevel(0); l >= 0; l-- {
-		h.nexts[l] = s.nilElement
+		h.nexts[l] = Element{}
 	}
 	s.level = -1
 	s.len = 0
@@ -313,7 +310,7 @@ func (s *SkipList) Reset() {
 // All iterates key/value pairs in sorted order. Don't modify the list while ranging.
 func (s *SkipList) All() iter.Seq2[[]byte, []byte] {
 	return func(yield func([]byte, []byte) bool) {
-		for i := s.Header.nexts[0]; i != s.nilElement; i = i.nexts[0] {
+		for i := &s.Header.nexts[0]; !i.isTail(); i = &i.nexts[0] {
 			if !yield(i.Key, i.Value) {
 				return
 			}
@@ -323,7 +320,7 @@ func (s *SkipList) All() iter.Seq2[[]byte, []byte] {
 
 // ForEach walks all pairs in sorted order. Return false from do to stop early.
 func (s *SkipList) ForEach(do func(key, value []byte) bool) {
-	for i := s.Header.nexts[0]; i != s.nilElement; i = i.nexts[0] {
+	for i := &s.Header.nexts[0]; !i.isTail(); i = &i.nexts[0] {
 		if !do(i.Key, i.Value) {
 			return
 		}
